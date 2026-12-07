@@ -295,6 +295,13 @@ SUPABASE_URL=
 SUPABASE_API_KEY=
 OPENAI_API_KEY=
 REDIS_URL=
+
+# Optional (app/security/config.py)
+ENABLE_DOCS=true          # serve /docs, /redoc, /openapi.json + detailed 422s (local only; off in prod)
+RATE_LIMIT_ENABLED=true   # per-IP, in-process
+RATE_LIMIT_DEFAULT=300/minute   # all non-exempt traffic
+RATE_LIMIT_STRICT=30/minute     # unauthenticated requests + 401s; exhausting it blocks the IP
+TRUSTED_PROXY_HOPS=1      # rate-limit key = X-Forwarded-For[-hops] (HF proxy-appended entry)
 ```
 
 Required in `apps/jobs/.env`:

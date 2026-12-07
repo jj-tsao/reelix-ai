@@ -1,7 +1,9 @@
-from typing import List
+from typing import Annotated, List, Literal
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel
+from reelix_core.types import MediaType
 from reelix_watchlist.schemas import (
     ExistsOut,
     KeysLookupOutItem,
@@ -23,6 +25,12 @@ from app.schemas import (
 
 router = APIRouter(prefix="/v2/users/me/watchlist", tags=["watchlist"])
 
+WatchlistSort = Literal[
+    "added_desc", "added_asc", "year_desc", "year_asc", "rating_desc", "rating_asc"
+]
+# Watchlist row ids are UUIDs (user_watchlist.id uuid default gen_random_uuid()).
+ItemId = Annotated[UUID, Path(description="Watchlist item id (UUID)")]
+
 
 def get_service(client=Depends(get_supabase_client)) -> WatchlistService:
     repo = SupabaseWatchlistRepo(client)
@@ -43,14 +51,14 @@ async def create_item(
 # ---- Update (watch status, user rating, note) ----
 @router.patch("/{id}", response_model=WatchlistItem)
 async def update_item(
-    id: str,
+    id: ItemId,
     req: WatchlistUpdateByIdRequest,
     user_id: str = Depends(get_current_user_id),
     service: WatchlistService = Depends(get_service),
 ):
     dto = WatchlistUpdate(
         user_id=user_id,
-        id=id,
+        id=str(id),
         rating_set=("rating" in req.model_fields_set),
         **req.model_dump(exclude_unset=True),
     )
@@ -60,11 +68,11 @@ async def update_item(
 # ---- Delete (DB soft delete) ----
 @router.delete("/{id}", response_model=WatchlistItem)
 async def remove_by_id(
-    id: str,
+    id: ItemId,
     user_id: str = Depends(get_current_user_id),
     service: WatchlistService = Depends(get_service),
 ):
-    dto = WatchlistRemoveById(user_id=user_id, id=id)
+    dto = WatchlistRemoveById(user_id=user_id, id=str(id))
     return await service.remove_by_id(dto)
 
 
@@ -78,13 +86,13 @@ class WatchlistPage(BaseModel):
 # ---- List ----
 @router.get("", response_model=WatchlistPage)
 async def list_items(
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=10_000),
     page_size: int = Query(24, ge=1, le=100),
     status: WatchStatus | None = Query(None),
-    q: str | None = None,
-    year_min: int | None = None,
-    year_max: int | None = None,
-    sort: str = "added_desc",
+    q: str | None = Query(None, max_length=100),
+    year_min: int | None = Query(None, ge=1870, le=2100),
+    year_max: int | None = Query(None, ge=1870, le=2100),
+    sort: WatchlistSort = Query("added_desc"),
     user_id: str = Depends(get_current_user_id),
     service: WatchlistService = Depends(get_service),
 ):
@@ -114,19 +122,19 @@ async def keys_lookup(
 # ---- Exists (declare BEFORE `/{id}` to avoid route shadowing) ----
 @router.get("/exists", response_model=ExistsOut)
 async def exists_item(
-    media_id: int,
-    media_type: str,
+    media_id: int = Query(..., ge=1, le=2_147_483_647),
+    media_type: MediaType = Query(...),
     user_id: str = Depends(get_current_user_id),
     service: WatchlistService = Depends(get_service),
 ):
-    return await service.exists(user_id, media_id, media_type)
+    return await service.exists(user_id, media_id, media_type.value)
 
 
 # ---- Get by id ----
 @router.get("/{id}", response_model=WatchlistItem)
 async def get_item(
-    id: str,
+    id: ItemId,
     user_id: str = Depends(get_current_user_id),
     service: WatchlistService = Depends(get_service),
 ):
-    return await service.get(user_id, id)
+    return await service.get(user_id, str(id))

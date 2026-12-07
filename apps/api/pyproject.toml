@@ -25,6 +25,7 @@ dependencies = [
   "opentelemetry-instrumentation-fastapi",
   "opentelemetry-instrumentation-httpx",
   "opentelemetry-instrumentation-redis",
+  "slowapi>=0.1.10",
 ]
 
 [tool.uv.sources]

@@ -8,7 +8,7 @@ import asyncio
 import logging
 import uuid
 from typing import Iterator
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from reelix_agent.core.types import PromptsEnvelope
@@ -27,7 +27,7 @@ from app.deps.supabase_client import (
 from app.deps.deps_redis_caches import get_ticket_store, get_why_cache
 from reelix_runtime.cache.why_cache import WhyCache, CachedWhy
 from reelix_runtime.cache.ticket_store import Ticket
-from app.schemas import DiscoverRequest
+from app.schemas import ID_PATTERN, DiscoverRequest
 
 from ._helpers import sse, pick_call
 
@@ -43,7 +43,7 @@ log = logging.getLogger(__name__)
 @router.post("/for-you")
 async def for_you(
     req: DiscoverRequest,
-    batch_size: int = 8,
+    batch_size: int = Query(8, ge=1, le=50),
     user_id: str = Depends(get_current_user_id),
     registry=Depends(get_recipe_registry),
     user_context=Depends(get_user_context_service),
@@ -176,8 +176,8 @@ async def for_you(
 
 @router.get("/for-you/why")
 async def for_you_why_stream(
-    query_id: str,
-    batch: int = 1,
+    query_id: str = Query(..., min_length=1, max_length=128, pattern=ID_PATTERN),
+    batch: int = Query(1, ge=0, le=64),
     user_id: str = Depends(get_current_user_id),
     store=Depends(get_ticket_store),
     chat_llm=Depends(get_chat_completion_llm),
@@ -192,8 +192,9 @@ async def for_you_why_stream(
 
     try:
         env = PromptsEnvelope.model_validate(ticket.prompts)
-    except Exception as e:
-        raise HTTPException(500, f"Invalid prompt envelope: {e}")
+    except Exception:
+        log.exception("Invalid prompt envelope for query_id=%s", query_id)
+        raise HTTPException(500, "Internal error")
 
     picked = pick_call(env, batch)
     messages = picked["messages"]

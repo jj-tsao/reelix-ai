@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, ValidationError
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 from opentelemetry import trace
 from reelix_agent.core.types import PromptsEnvelope, RecQuerySpec, ExploreAgentInput
@@ -42,7 +42,7 @@ from app.observability import traced_create_task
 from reelix_runtime.session_memory import upsert_session_memory
 from reelix_runtime.cache.ticket_store import Ticket
 from reelix_runtime.telemetry.links import link_from_ticket_meta, otel_link_meta
-from app.schemas import InteractiveRequest, ExploreRerunRequest
+from app.schemas import ID_PATTERN, InteractiveRequest, ExploreRerunRequest
 
 from ._helpers import sse, item_view, pick_call
 
@@ -98,7 +98,7 @@ def _usage_totals(meta: dict | None, reflection=None) -> _UsageTotals:
 @router.post("/explore")
 async def explore_stream(
     req: InteractiveRequest,
-    batch_size: int = 20,
+    batch_size: int = Query(20, ge=1, le=50),
     user_id: str = Depends(get_current_user_id),
     agent_rec_runner=Depends(get_agent_rec_runner),
     user_context_svc=Depends(get_user_context_service),
@@ -474,7 +474,7 @@ async def explore_stream(
 @router.post("/explore/rerun")
 async def explore_rerun(
     req: ExploreRerunRequest,
-    batch_size: int = 20,
+    batch_size: int = Query(20, ge=1, le=50),
     user_id: str = Depends(get_current_user_id),
     agent_rec_runner=Depends(get_agent_rec_runner),
     user_context_svc=Depends(get_user_context_service),
@@ -501,8 +501,9 @@ async def explore_rerun(
     # 1) Load last_spec from session state -> RecQuerySpec
     try:
         base_spec = RecQuerySpec.model_validate(session_state.last_spec)
-    except ValidationError as e:
-        raise HTTPException(500, f"Invalid last_spec in session state: {e}")
+    except ValidationError:
+        log.exception("Invalid last_spec in session state (query_id=%s)", req.query_id)
+        raise HTTPException(500, "Internal error")
 
     # 2) Apply deterministic patch (ONLY filters)
     spec = base_spec.model_copy(deep=True)
@@ -656,8 +657,8 @@ async def explore_rerun(
 
 @router.get("/explore/why")
 async def explore_why_stream(
-    query_id: str,
-    batch: int = 1,
+    query_id: str = Query(..., min_length=1, max_length=128, pattern=ID_PATTERN),
+    batch: int = Query(1, ge=0, le=64),
     user_id: str = Depends(get_current_user_id),
     store=Depends(get_ticket_store),
     chat_llm=Depends(get_chat_completion_llm),
@@ -672,8 +673,9 @@ async def explore_why_stream(
 
     try:
         env = PromptsEnvelope.model_validate(ticket.prompts)
-    except Exception as e:
-        raise HTTPException(500, f"Invalid prompt envelope: {e}")
+    except Exception:
+        log.exception("Invalid prompt envelope for query_id=%s", query_id)
+        raise HTTPException(500, "Internal error")
 
     picked = pick_call(env, batch)
     messages = picked["messages"]

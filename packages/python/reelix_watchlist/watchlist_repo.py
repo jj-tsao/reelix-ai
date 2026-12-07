@@ -33,6 +33,18 @@ DENORM_FIELDS = {
 MAX_IN = 200  # keep matches PostgREST URL/param safety
 
 
+def _escape_like(text: str) -> str:
+    """Make user text match literally inside an ILIKE pattern.
+
+    The value is already passed to PostgREST as a URL-encoded filter value (no SQL
+    injection), but %, _ and \\ are LIKE wildcards/escapes and PostgREST treats *
+    as %, so a bare "%" or "*" would match every title. Escape the first three and
+    drop "*", which cannot be escaped through PostgREST.
+    """
+    text = text.replace("*", "")
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _row_to_item(row: dict) -> WatchlistItem:
     return WatchlistItem(**row)
 
@@ -294,7 +306,7 @@ class SupabaseWatchlistRepo:
             status_str = status.value if isinstance(status, WatchStatus) else status
             qb = qb.eq("status", status_str)
         if q:
-            qb = qb.ilike("title", f"%{q}%")
+            qb = qb.ilike("title", f"%{_escape_like(q)}%")
         if year_min is not None:
             qb = qb.gte("release_year", year_min)
         if year_max is not None:

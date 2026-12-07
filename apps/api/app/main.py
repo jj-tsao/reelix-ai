@@ -16,6 +16,7 @@ from reelix_runtime import (
     build_telemetry,
 )
 from app.observability import init_tracing
+from app.security import RateLimitMiddleware, SecurityConfig, install_error_handlers
 from .routers import all_routers
 
 
@@ -77,73 +78,91 @@ async def lifespan(app: FastAPI):
 
 load_dotenv(find_dotenv(), override=False)
 
-app = FastAPI(title="Reelix Discovery Agent API", lifespan=lifespan)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["https://reelixai.netlify.app", "http://localhost:5173"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-init_tracing(app)
+ALLOWED_ORIGINS = ["https://reelixai.netlify.app", "http://localhost:5173"]
 
 
-def _custom_openapi():
-    if app.openapi_schema:
+def _install_openapi_security(app: FastAPI) -> None:
+    def _custom_openapi():
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = get_openapi(
+            title=app.title,
+            version="0.1.0",
+            description="Reelix Discovery Agent API",
+            routes=app.routes,
+        )
+        components = schema.setdefault("components", {})
+        components.setdefault("securitySchemes", {})["BearerAuth"] = {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT",
+        }
+        for path_item in schema.get("paths", {}).values():
+            for operation in path_item.values():
+                operation.setdefault("security", []).append({"BearerAuth": []})
+        app.openapi_schema = schema
         return app.openapi_schema
-    schema = get_openapi(
-        title=app.title,
-        version="0.1.0",
-        description="Reelix Discovery Agent API",
-        routes=app.routes,
+
+    app.openapi = _custom_openapi
+
+
+def create_app(security: SecurityConfig | None = None) -> FastAPI:
+    security = security or SecurityConfig.from_env()
+
+    docs_kwargs = (
+        {}
+        if security.enable_docs
+        else {"docs_url": None, "redoc_url": None, "openapi_url": None}
     )
-    components = schema.setdefault("components", {})
-    components.setdefault("securitySchemes", {})["BearerAuth"] = {
-        "type": "http",
-        "scheme": "bearer",
-        "bearerFormat": "JWT",
-    }
-    for path_item in schema.get("paths", {}).values():
-        for operation in path_item.values():
-            operation.setdefault("security", []).append({"BearerAuth": []})
-    app.openapi_schema = schema
-    return app.openapi_schema
+    app = FastAPI(title="Reelix Discovery Agent API", lifespan=lifespan, **docs_kwargs)
+    app.state.security = security
 
-
-app.openapi = _custom_openapi
-
-
-@app.exception_handler(DomainError)
-async def domain_error_handler(request: Request, exc: DomainError):
-    return JSONResponse(
-        status_code=exc.status,
-        content={"error": {"code": exc.code, "message": str(exc)}},
+    # Middleware order: the last one added is outermost. CORS must wrap the rate
+    # limiter so 429s still carry CORS headers and the browser can read them.
+    app.add_middleware(RateLimitMiddleware, config=security)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=ALLOWED_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
+    init_tracing(app)
 
-@app.exception_handler(PgRestError)
-async def postgrest_error_handler(request: Request, exc: PgRestError):
-    # Fallback if any PgRestError leaks past the repo mapping
-    status = 400 if getattr(exc, "code", "") in ("22P02", "23502") else 500
-    return JSONResponse(
-        status_code=status,
-        content={"error": {"code": "db_error", "message": "database error"}},
-    )
+    if security.enable_docs:
+        _install_openapi_security(app)
+
+    install_error_handlers(app, security)
+
+    @app.exception_handler(DomainError)
+    async def domain_error_handler(request: Request, exc: DomainError):
+        return JSONResponse(
+            status_code=exc.status,
+            content={"error": {"code": exc.code, "message": str(exc)}},
+        )
+
+    @app.exception_handler(PgRestError)
+    async def postgrest_error_handler(request: Request, exc: PgRestError):
+        # Fallback if any PgRestError leaks past the repo mapping
+        status = 400 if getattr(exc, "code", "") in ("22P02", "23502") else 500
+        return JSONResponse(
+            status_code=status,
+            content={"error": {"code": "db_error", "message": "database error"}},
+        )
+
+    @app.get("/health", include_in_schema=False)
+    def health():
+        return {"status": "ok", "service": "Reelix Discovery Agent API"}
+
+    @app.get("/", include_in_schema=False)
+    def read_root():
+        return {"status": "ok", "service": "Reelix Discovery Agent API"}
+
+    for r in all_routers:
+        app.include_router(r)
+
+    return app
 
 
-@app.get("/health")
-def health():
-    s = app.state.settings
-    return {"status": "ok", "service": s.app_name}
-
-
-@app.get("/")
-def read_root():
-    s = app.state.settings
-    return {"status": "ok", "service": s.app_name}
-
-
-for r in all_routers:
-    app.include_router(r)
+app = create_app()

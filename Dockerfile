@@ -28,4 +28,9 @@ RUN python -m pip install --upgrade pip setuptools wheel && \
 
 EXPOSE ${PORT}
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "7860"]
+# --proxy-headers + --forwarded-allow-ips="*": HF's proxy is the only thing in front
+# of the container, so trust X-Forwarded-For for access-log client IPs. (Rate
+# limiting does NOT use that value; see app/security/client_ip.py.)
+# --no-server-header: don't advertise "uvicorn" in responses.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "7860", \
+     "--proxy-headers", "--forwarded-allow-ips", "*", "--no-server-header"]
