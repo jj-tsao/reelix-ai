@@ -14,8 +14,7 @@
     "overrides": {
       "rollup": ">=4.59.0",
       "h3": ">=1.15.9",
-      "tar": ">=7.5.21",
-      "minimatch": ">=9.0.7",
+      "minimatch": ">=11.0.8",
       "node-forge": ">=1.4.0",
       "picomatch": ">=4.0.4",
       "source-map-js": ">=1.2.2",
@@ -37,11 +36,12 @@
       "brace-expansion": ">=5.0.12",
       "postcss": ">=8.5.18",
       "nanoid@^3": "^3.3.18",
-      "ws": ">=8.20.1",
+      "ws": ">=8.23.0",
       "uuid": "^11.1.1",
       "toml": ">=4.2.0",
       "browserslist": ">=4.28.7",
-      "@humanfs/node": ">=0.16.8"
+      "@humanfs/node": ">=0.16.8",
+      "cross-spawn@^7": ">=7.1.1 <8"
     }
   },
   "packageManager": "pnpm@10.15.1+sha512.34e538c329b5553014ca8e8f4535997f96180a1d0f614339357449935350d924e22f8614682191264ec33d1462ac21561aff97f6bb18065351c162c7e8f6de67"
