@@ -1,13 +1,26 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 from typing import List
 
+from nltk import data as nltk_data
 from nltk.corpus import stopwords
 from nltk.stem import PorterStemmer
 
+from reelix_core.config import NLTK_PATH
+
+
+# Set the lookup path here so indexing and query encoding share the bundled
+# corpus even when NLTK was already imported. Honor explicit NLTK_DATA paths.
+_bundled_nltk_path = str(NLTK_PATH)
+if _bundled_nltk_path not in nltk_data.path:
+    if os.environ.get("NLTK_DATA"):
+        nltk_data.path.append(_bundled_nltk_path)
+    else:
+        nltk_data.path.insert(0, _bundled_nltk_path)
 
 _stop_words_lock = threading.Lock()
 

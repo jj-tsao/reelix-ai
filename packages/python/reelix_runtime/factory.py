@@ -15,21 +15,15 @@ from typing import Any, TYPE_CHECKING
 import httpx
 
 from reelix_core.config import (
-    NLTK_PATH,
     QDRANT_MOVIE_COLLECTION_NAME,
     QDRANT_TV_COLLECTION_NAME,
 )
-
-# NLTK resolves its data path at import time; set it before any module that
-# pulls nltk (tokenizer/stopwords) is imported below or by the factories.
-os.environ.setdefault("NLTK_DATA", str(NLTK_PATH))
-
-from reelix_logging.rec_logger import TelemetryLogger  # noqa: E402
-from reelix_runtime.cache.redis_infra import make_redis_clients  # noqa: E402
-from reelix_runtime.cache.state_store import StateStore  # noqa: E402
-from reelix_runtime.cache.ticket_store import TicketStore  # noqa: E402
-from reelix_runtime.cache.why_cache import WhyCache  # noqa: E402
-from reelix_runtime.settings import RuntimeSettings  # noqa: E402
+from reelix_logging.rec_logger import TelemetryLogger
+from reelix_runtime.cache.redis_infra import make_redis_clients
+from reelix_runtime.cache.state_store import StateStore
+from reelix_runtime.cache.ticket_store import TicketStore
+from reelix_runtime.cache.why_cache import WhyCache
+from reelix_runtime.settings import RuntimeSettings
 
 if TYPE_CHECKING:
     from qdrant_client import QdrantClient
