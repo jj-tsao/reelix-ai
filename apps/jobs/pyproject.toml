@@ -9,6 +9,7 @@ dependencies = [
   "nltk>=3.9.3",
   "rank_bm25",
   "sentence_transformers>=5.6.0,<6",
+  "transformers>=5.25.0,<6",
   "joblib",
   "pandas",
   "sqlalchemy[postgresql]",

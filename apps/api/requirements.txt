@@ -19,7 +19,7 @@ nltk
 joblib
 rank-bm25
 sentence-transformers
-transformers
+transformers>=5.25.0,<6
 torch
 tqdm
 numpy
